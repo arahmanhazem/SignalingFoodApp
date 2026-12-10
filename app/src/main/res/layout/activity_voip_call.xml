@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -20,7 +20,7 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Enter IP Address"
+        android:text="Destination IP Address"
         android:textSize="16sp"
         android:textColor="#222222" />
 
@@ -37,7 +37,7 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Port Number"
+        android:text="SIP Port"
         android:textSize="16sp"
         android:textColor="#222222" />
 
@@ -86,5 +86,3 @@
         android:layout_marginTop="25dp" />
 
 </LinearLayout>
-
-
