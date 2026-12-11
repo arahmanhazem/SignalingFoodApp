@@ -72,6 +72,12 @@ class VoipCallActivity : AppCompatActivity() {
     @Volatile
     private var rtpSocket: DatagramSocket? = null
 
+    // Where our RTP packets are sent. It switches to the real source address of the
+    // first RTP packet we receive ("symmetric RTP"), so audio still flows when the
+    // address written in the SDP is a private/NAT address (e.g. 10.0.2.15 on emulators).
+    @Volatile
+    private var rtpTarget: InetSocketAddress? = null
+
     @Volatile
     private var activeCallId: String? = null
 
@@ -364,8 +370,10 @@ class VoipCallActivity : AppCompatActivity() {
                 callStatus.text = "Call connected — speaking"
             }
 
+            // Don't send to the SDP address (it may be a private NAT address).
+            // Start sending as soon as the caller's first RTP packet shows us its real address.
             startRtpAudio(
-                remoteRtpIp,
+                null,
                 remoteRtpPort
             )
 
@@ -631,8 +639,14 @@ class VoipCallActivity : AppCompatActivity() {
                     endCallButton.isEnabled = true
                 }
 
+                // Send RTP to the address we actually reached over SIP, not the SDP address
+                // (the SDP address can be a private NAT address). On an emulator, 127.0.0.1
+                // only works for TCP through adb, so RTP goes to the host alias 10.0.2.2.
+                val rtpDestinationIp =
+                    if (destinationIp.startsWith("127.")) "10.0.2.2" else destinationIp
+
                 startRtpAudio(
-                    remoteRtpIp,
+                    rtpDestinationIp,
                     remoteRtpPort
                 )
 
@@ -725,7 +739,7 @@ class VoipCallActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startRtpAudio(
-        remoteIp: String,
+        remoteIp: String?,
         remotePort: Int
     ) {
 
@@ -735,8 +749,10 @@ class VoipCallActivity : AppCompatActivity() {
 
         try {
 
-            val remoteAddress =
-                InetAddress.getByName(remoteIp)
+            // null = wait for the peer's first RTP packet before sending (see rtpTarget).
+            rtpTarget = remoteIp?.let {
+                InetSocketAddress(InetAddress.getByName(it), remotePort)
+            }
 
             val minRecord =
                 AudioRecord.getMinBufferSize(
@@ -827,14 +843,18 @@ class VoipCallActivity : AppCompatActivity() {
                                     count
                                 )
 
-                            udp.send(
-                                DatagramPacket(
-                                    rtpPacket,
-                                    rtpPacket.size,
-                                    remoteAddress,
-                                    remotePort
+                            // Send only once we know where the peer is.
+                            val target = rtpTarget
+
+                            if (target != null) {
+                                udp.send(
+                                    DatagramPacket(
+                                        rtpPacket,
+                                        rtpPacket.size,
+                                        target
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
 
@@ -880,6 +900,12 @@ class VoipCallActivity : AppCompatActivity() {
                             pcmData.isNotEmpty()
                         ) {
 
+                            // Symmetric RTP: reply to wherever the peer's audio really comes from.
+                            val source = packet.socketAddress as? InetSocketAddress
+                            if (source != null && source != rtpTarget) {
+                                rtpTarget = source
+                            }
+
                             track.write(
                                 pcmData,
                                 0,
@@ -919,6 +945,7 @@ class VoipCallActivity : AppCompatActivity() {
         }
 
         rtpSocket = null
+        rtpTarget = null
 
         try {
             audioRecord?.stop()
